@@ -43,8 +43,8 @@
 
 - **パッケージ構成**:
   - `cmd/bot`: CLI エントリーポイントのみ（ロジックは `internal/bot` へ委譲）。
-  - `internal/config`: 環境変数・`.env` 読み込みとバリデーション（`MIN_NEWS_ITEMS=5`, `MAX_NEWS_ITEMS=8` 等）。
-  - `internal/rss`: RSS 2.0 並列取得・重複排除・期間フィルタ。
+  - `internal/config`: 環境変数・`.env` 読み込みとバリデーション（`LOOKBACK_HOURS=12`, `MIN_NEWS_ITEMS=5`, `MAX_NEWS_ITEMS=8` 等）。
+  - `internal/rss`: RSS 2.0 並列取得・重複排除・期間フィルタ（公開時刻が判明している記事は `LOOKBACK_HOURS` 以内を厳格に適用）。
   - `internal/llm`: Claude / Gemini クライアントおよび記事選別・個別日本語要約。
   - `internal/ogp`: 元記事 URL からの OGP メタデータ抽出とサムネイル取得・圧縮（1 MB 上限対応）。
   - `internal/bluesky`: AT Protocol (`createSession`, `uploadBlob`, `createRecord`) と外部リンクカード・ハッシュタグ Facet 生成。

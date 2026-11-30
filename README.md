@@ -4,7 +4,7 @@
 
 ## 構成
 
-- **ニュース取得 ([rss.go](internal/rss/rss.go))**: アイルランド在住者の生活に密着した6ソース（Met Éireann 気象警報 / RTÉ Ireland / RTÉ Dublin / BreakingNews.ie Ireland / TheJournal.ie / Dublin Live）の RSS を並列取得・重複排除
+- **ニュース取得 ([rss.go](internal/rss/rss.go))**: アイルランド在住者の生活に密着した6ソース（Met Éireann 気象警報 / RTÉ Ireland / RTÉ Dublin / BreakingNews.ie Ireland / TheJournal.ie / Dublin Live）の RSS を並列取得・重複排除し、公開時刻が判明している記事は**配信時刻の 12 時間前以降**（`LOOKBACK_HOURS=12`）のみを厳格に対象化
 - **選別・日本語要約 ([summarizer.go](internal/llm/summarizer.go))**: Claude (`claude-sonnet-5-5`) / Gemini (`gemini-4-hydrogen`) 切り替え対応（`LLM_PROVIDER=claude|gemini`）。RSS 情報から 5〜8 件を選別し、1 記事ずつ 300 グラフェム / 3,000 バイト以内の日本語要約を生成
 - **OGP & サムネイル取得 ([ogp.go](internal/ogp/ogp.go))**: 元記事 URL から OGP メタデータ・サムネイルを取得（1 MB 超の画像は JPEG 縮小、取得失敗時は RSS 情報へ自動フォールバック）
 - **Bluesky 投稿 ([bluesky.go](internal/bluesky/bluesky.go))**: AT Protocol (`createSession` / `uploadBlob` / `createRecord`) で個別投稿。日本語ハッシュタグの UTF-8 バイトオフセット Facet と外部リンクカード (`app.bsky.embed.external`) を付与

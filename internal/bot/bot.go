@@ -102,6 +102,11 @@ func (r *Runner) Run(ctx context.Context, cfg *config.Config, opts Options) (*Ru
 
 	res := &RunResult{CollectedCount: len(articles)}
 
+	if len(articles) == 0 {
+		slog.Info("no articles within lookback window; skipping posting", "lookback_hours", cfg.LookbackHours)
+		return res, nil
+	}
+
 	if opts.RSSOnly {
 		for i, a := range articles {
 			if i >= 15 {

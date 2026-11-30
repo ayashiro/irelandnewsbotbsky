@@ -17,7 +17,7 @@ const (
 	DefaultTimezone       = "Europe/Dublin"
 	DefaultHashtags       = "#アイルランドニュース #アイルランド"
 	DefaultMaxItemsPerRSS = 15
-	DefaultLookbackHours  = 24
+	DefaultLookbackHours  = 12
 	DefaultMinNewsItems   = 5
 	DefaultMaxNewsItems   = 8
 )

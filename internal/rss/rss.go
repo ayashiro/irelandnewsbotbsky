@@ -125,7 +125,8 @@ func (f *Fetcher) FetchAll(ctx context.Context, feedURLs []string, now time.Time
 		return deduped[i].PublishedAt.After(deduped[j].PublishedAt)
 	})
 
-	// Prefer articles within Lookback window; fall back to all fetched articles if too few.
+	// Strictly keep only articles published within the Lookback window (plus items
+	// whose publish timestamp could not be parsed).
 	if f.Lookback > 0 {
 		cutoff := now.Add(-f.Lookback)
 		recent := make([]Article, 0, len(deduped))
@@ -134,11 +135,7 @@ func (f *Fetcher) FetchAll(ctx context.Context, feedURLs []string, now time.Time
 				recent = append(recent, a)
 			}
 		}
-		if len(recent) >= 5 {
-			return recent, nil
-		}
-		slog.Warn("fewer than 5 articles within lookback window; using full fetched list",
-			"recent_count", len(recent), "total_count", len(deduped))
+		return recent, nil
 	}
 
 	return deduped, nil

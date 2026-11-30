@@ -59,7 +59,7 @@ func TestParseFeed(t *testing.T) {
 	}
 }
 
-func TestFetchAllPartialFailure(t *testing.T) {
+func TestFetchAllPartialFailureAndStrictLookback(t *testing.T) {
 	okSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/rss+xml")
 		_, _ = w.Write([]byte(sampleRSS))
@@ -71,13 +71,65 @@ func TestFetchAllPartialFailure(t *testing.T) {
 	}))
 	defer failSrv.Close()
 
-	f := NewFetcher(10, 24*time.Hour)
+	f := NewFetcher(10, 12*time.Hour)
 	now := time.Date(2026, 11, 22, 8, 0, 0, 0, time.UTC)
 	articles, err := f.FetchAll(context.Background(), []string{okSrv.URL, failSrv.URL}, now)
 	if err != nil {
 		t.Fatalf("expected success despite partial failure, got: %v", err)
 	}
-	if len(articles) != 2 {
-		t.Fatalf("expected 2 articles (fallback since <5 recent), got %d", len(articles))
+	if len(articles) != 1 {
+		t.Fatalf("expected only 1 article within 12h lookback, got %d", len(articles))
+	}
+	if articles[0].Title != "Dublin housing plan & budget approved" {
+		t.Errorf("unexpected article kept: %q", articles[0].Title)
+	}
+}
+
+func TestFetchAllStrict12HourBoundaryAndUnknownTimestamp(t *testing.T) {
+	feed := `<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Boundary Test</title>
+    <item>
+      <title>Within 12h</title>
+      <link>https://www.rte.ie/news/within</link>
+      <pubDate>Sun, 22 Nov 2026 20:00:00 +0000</pubDate>
+    </item>
+    <item>
+      <title>Exact 12h Boundary</title>
+      <link>https://www.rte.ie/news/exact</link>
+      <pubDate>Sun, 22 Nov 2026 08:00:00 +0000</pubDate>
+    </item>
+    <item>
+      <title>Just Over 12h</title>
+      <link>https://www.rte.ie/news/expired</link>
+      <pubDate>Sun, 22 Nov 2026 07:59:59 +0000</pubDate>
+    </item>
+    <item>
+      <title>No PubDate</title>
+      <link>https://www.rte.ie/news/nodate</link>
+    </item>
+  </channel>
+</rss>`
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/rss+xml")
+		_, _ = w.Write([]byte(feed))
+	}))
+	defer srv.Close()
+
+	f := NewFetcher(10, 12*time.Hour)
+	now := time.Date(2026, 11, 22, 20, 0, 0, 0, time.UTC)
+	articles, err := f.FetchAll(context.Background(), []string{srv.URL}, now)
+	if err != nil {
+		t.Fatalf("FetchAll failed: %v", err)
+	}
+	if len(articles) != 3 {
+		t.Fatalf("expected 3 articles (within, exact 12h, unknown date), got %d: %+v", len(articles), articles)
+	}
+	for _, a := range articles {
+		if a.Title == "Just Over 12h" {
+			t.Errorf("expired article (>12h old) should have been filtered out")
+		}
 	}
 }

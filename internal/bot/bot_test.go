@@ -246,3 +246,20 @@ func TestRunnerRSSOnlyMode(t *testing.T) {
 		t.Errorf("expected headline in output, got %q", buf.String())
 	}
 }
+
+func TestRunnerSkipsWhenNoRecentArticles(t *testing.T) {
+	bsky := &fakeBluesky{}
+	runner := &Runner{
+		Fetcher: &fakeFetcher{articles: nil},
+		Bluesky: bsky,
+		Out:     &bytes.Buffer{},
+	}
+
+	res, err := runner.Run(context.Background(), testConfig(false), Options{})
+	if err != nil {
+		t.Fatalf("expected clean skip when 0 recent articles, got: %v", err)
+	}
+	if res.CollectedCount != 0 || len(res.Posted) != 0 || bsky.loginCalls != 0 {
+		t.Errorf("expected no posts or login when 0 articles, got res=%+v login=%d", res, bsky.loginCalls)
+	}
+}

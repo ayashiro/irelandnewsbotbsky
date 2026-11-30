@@ -48,6 +48,9 @@ func TestLoadDefaultsWithClaudeDryRun(t *testing.T) {
 		t.Errorf("news item range = %d..%d, want %d..%d",
 			cfg.MinNewsItems, cfg.MaxNewsItems, DefaultMinNewsItems, DefaultMaxNewsItems)
 	}
+	if cfg.LookbackHours != 12 {
+		t.Errorf("LookbackHours = %d, want 12", cfg.LookbackHours)
+	}
 	if !cfg.DryRun {
 		t.Errorf("expected DryRun=true")
 	}
