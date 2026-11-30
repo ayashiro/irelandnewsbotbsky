@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+find_go() {
+  if command -v go >/dev/null 2>&1; then
+    command -v go
+    return 0
+  fi
+  for candidate in \
+    /usr/local/go/bin/go \
+    "$HOME"/go/bin/go \
+    "$HOME"/go/pkg/mod/golang.org/toolchain@*/bin/go; do
+    if [ -x "$candidate" ]; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+GO_BIN="$(find_go || true)"
+if [ -z "$GO_BIN" ]; then
+  echo "[pre-push] ERROR: Go toolchain not found in PATH or standard locations. Push aborted." >&2
+  exit 1
+fi
+
+echo "[pre-push] Running go vet and unit tests before push..."
+"$GO_BIN" vet ./...
+"$GO_BIN" test -count=1 ./...
+echo "[pre-push] All checks passed. Proceeding with push."

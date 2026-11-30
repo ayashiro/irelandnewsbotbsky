@@ -1,5 +1,17 @@
 steps:
-  - name: gcr.io/cloud-builders/docker
+  - id: unit-tests
+    name: golang:1-alpine
+    entrypoint: sh
+    args:
+      - -c
+      - |
+        set -eu
+        go vet ./...
+        go test -v -count=1 ./...
+
+  - id: docker-build
+    name: gcr.io/cloud-builders/docker
+    waitFor: ["unit-tests"]
     args:
       - build
       - -t
@@ -8,13 +20,17 @@ steps:
       - europe-west1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/ireland-news-bot:latest
       - .
 
-  - name: gcr.io/cloud-builders/docker
+  - id: docker-push
+    name: gcr.io/cloud-builders/docker
+    waitFor: ["docker-build"]
     args:
       - push
       - --all-tags
       - europe-west1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/ireland-news-bot
 
-  - name: gcr.io/google.com/cloudsdktool/cloud-sdk
+  - id: deploy-job
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk
+    waitFor: ["docker-push"]
     entrypoint: gcloud
     args:
       - run

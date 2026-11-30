@@ -65,7 +65,7 @@ type claudeResponse struct {
 func (c *ClaudeClient) GenerateText(ctx context.Context, systemPrompt, userPrompt string) (string, error) {
 	reqBody := claudeRequest{
 		Model:     c.Model,
-		MaxTokens: 1024,
+		MaxTokens: 4096,
 		System:    systemPrompt,
 		Messages: []claudeMessage{
 			{

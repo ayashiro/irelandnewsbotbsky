@@ -18,6 +18,8 @@ const (
 	DefaultHashtags       = "#アイルランドニュース #アイルランド"
 	DefaultMaxItemsPerRSS = 15
 	DefaultLookbackHours  = 24
+	DefaultMinNewsItems   = 5
+	DefaultMaxNewsItems   = 8
 )
 
 var DefaultRSSFeeds = []string{
@@ -42,6 +44,8 @@ type Config struct {
 	RSSFeeds           []string
 	MaxItemsPerFeed    int
 	LookbackHours      int
+	MinNewsItems       int
+	MaxNewsItems       int
 	Timezone           string
 	Location           *time.Location
 	Hashtags           string
@@ -111,22 +115,27 @@ func Load(dryRunFlag, rssOnlyFlag bool) (*Config, error) {
 		}
 	}
 
-	maxItems := DefaultMaxItemsPerRSS
-	if raw := strings.TrimSpace(os.Getenv("MAX_ITEMS_PER_FEED")); raw != "" {
-		n, err := strconv.Atoi(raw)
-		if err != nil || n <= 0 {
-			return nil, fmt.Errorf("invalid MAX_ITEMS_PER_FEED %q", raw)
-		}
-		maxItems = n
+	maxItems, err := parsePositiveIntEnv("MAX_ITEMS_PER_FEED", DefaultMaxItemsPerRSS)
+	if err != nil {
+		return nil, err
 	}
 
-	lookback := DefaultLookbackHours
-	if raw := strings.TrimSpace(os.Getenv("LOOKBACK_HOURS")); raw != "" {
-		n, err := strconv.Atoi(raw)
-		if err != nil || n <= 0 {
-			return nil, fmt.Errorf("invalid LOOKBACK_HOURS %q", raw)
-		}
-		lookback = n
+	lookback, err := parsePositiveIntEnv("LOOKBACK_HOURS", DefaultLookbackHours)
+	if err != nil {
+		return nil, err
+	}
+
+	minNewsItems, err := parsePositiveIntEnv("MIN_NEWS_ITEMS", DefaultMinNewsItems)
+	if err != nil {
+		return nil, err
+	}
+
+	maxNewsItems, err := parsePositiveIntEnv("MAX_NEWS_ITEMS", DefaultMaxNewsItems)
+	if err != nil {
+		return nil, err
+	}
+	if minNewsItems > maxNewsItems {
+		return nil, fmt.Errorf("MIN_NEWS_ITEMS (%d) must not exceed MAX_NEWS_ITEMS (%d)", minNewsItems, maxNewsItems)
 	}
 
 	hashtags := DefaultHashtags
@@ -161,6 +170,8 @@ func Load(dryRunFlag, rssOnlyFlag bool) (*Config, error) {
 		RSSFeeds:           feeds,
 		MaxItemsPerFeed:    maxItems,
 		LookbackHours:      lookback,
+		MinNewsItems:       minNewsItems,
+		MaxNewsItems:       maxNewsItems,
 		Timezone:           tzName,
 		Location:           loc,
 		Hashtags:           hashtags,
@@ -199,6 +210,18 @@ func getEnvOrDefault(key, def string) string {
 		return v
 	}
 	return def
+}
+
+func parsePositiveIntEnv(key string, fallback int) (int, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback, nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n <= 0 {
+		return 0, fmt.Errorf("invalid %s %q", key, raw)
+	}
+	return n, nil
 }
 
 func parseBool(s string) bool {
