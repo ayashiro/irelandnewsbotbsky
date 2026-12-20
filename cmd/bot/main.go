@@ -11,6 +11,7 @@ import (
 	"news_bot/internal/bluesky"
 	"news_bot/internal/bot"
 	"news_bot/internal/config"
+	"news_bot/internal/firestore"
 	"news_bot/internal/llm"
 	"news_bot/internal/ogp"
 	"news_bot/internal/rss"
@@ -46,6 +47,19 @@ func main() {
 }
 
 func newRunner(cfg *config.Config) *bot.Runner {
+	runner := &bot.Runner{
+		OGP:     ogp.NewFetcher(),
+		Bluesky: bluesky.NewClient(cfg.BlueskyPDSHost),
+		Out:     os.Stdout,
+	}
+
+	if cfg.DataSource == "firestore" {
+		runner.Editions = firestore.NewClient(cfg.GCPProjectID, cfg.FirestoreDatabaseID)
+		runner.Provider = "firestore"
+		runner.Model = cfg.FirestoreDatabaseID
+		return runner
+	}
+
 	var gen llm.TextGenerator
 	switch cfg.LLMProvider {
 	case "claude":
@@ -53,14 +67,9 @@ func newRunner(cfg *config.Config) *bot.Runner {
 	default:
 		gen = llm.NewGeminiClient(cfg.GeminiAPIKey, cfg.GeminiModel)
 	}
-
-	return &bot.Runner{
-		Fetcher:    rss.NewFetcher(cfg.MaxItemsPerFeed, time.Duration(cfg.LookbackHours)*time.Hour),
-		Summarizer: llm.NewSummarizer(gen),
-		OGP:        ogp.NewFetcher(),
-		Bluesky:    bluesky.NewClient(cfg.BlueskyPDSHost),
-		Provider:   gen.ProviderName(),
-		Model:      gen.ModelName(),
-		Out:        os.Stdout,
-	}
+	runner.Fetcher = rss.NewFetcher(cfg.MaxItemsPerFeed, time.Duration(cfg.LookbackHours)*time.Hour)
+	runner.Summarizer = llm.NewSummarizer(gen)
+	runner.Provider = gen.ProviderName()
+	runner.Model = gen.ModelName()
+	return runner
 }

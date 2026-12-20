@@ -11,15 +11,17 @@ import (
 )
 
 const (
-	DefaultClaudeModel    = "claude-sonnet-5-5"
-	DefaultGeminiModel    = "gemini-4-hydrogen"
-	DefaultBlueskyPDSHost = "https://bsky.social"
-	DefaultTimezone       = "Europe/Dublin"
-	DefaultHashtags       = "#アイルランドニュース #アイルランド"
-	DefaultMaxItemsPerRSS = 15
-	DefaultLookbackHours  = 12
-	DefaultMinNewsItems   = 5
-	DefaultMaxNewsItems   = 8
+	DefaultDataSource          = "firestore"
+	DefaultFirestoreDatabaseID = "ireland-news"
+	DefaultClaudeModel         = "claude-sonnet-5-5"
+	DefaultGeminiModel         = "gemini-4-hydrogen"
+	DefaultBlueskyPDSHost      = "https://bsky.social"
+	DefaultTimezone            = "Europe/Dublin"
+	DefaultHashtags            = "#アイルランドニュース #アイルランド"
+	DefaultMaxItemsPerRSS      = 15
+	DefaultLookbackHours       = 12
+	DefaultMinNewsItems        = 5
+	DefaultMaxNewsItems        = 8
 )
 
 var DefaultRSSFeeds = []string{
@@ -33,23 +35,27 @@ var DefaultRSSFeeds = []string{
 
 // Config holds all runtime settings loaded from environment variables.
 type Config struct {
-	LLMProvider        string // "claude" or "gemini"
-	AnthropicAPIKey    string
-	ClaudeModel        string
-	GeminiAPIKey       string
-	GeminiModel        string
-	BlueskyHandle      string
-	BlueskyAppPassword string
-	BlueskyPDSHost     string
-	RSSFeeds           []string
-	MaxItemsPerFeed    int
-	LookbackHours      int
-	MinNewsItems       int
-	MaxNewsItems       int
-	Timezone           string
-	Location           *time.Location
-	Hashtags           string
-	DryRun             bool
+	DataSource          string // "firestore" or "rss"
+	GCPProjectID        string
+	FirestoreDatabaseID string
+	EditionID           string
+	LLMProvider         string // "claude" or "gemini" (used when DataSource == "rss")
+	AnthropicAPIKey     string
+	ClaudeModel         string
+	GeminiAPIKey        string
+	GeminiModel         string
+	BlueskyHandle       string
+	BlueskyAppPassword  string
+	BlueskyPDSHost      string
+	RSSFeeds            []string
+	MaxItemsPerFeed     int
+	LookbackHours       int
+	MinNewsItems        int
+	MaxNewsItems        int
+	Timezone            string
+	Location            *time.Location
+	Hashtags            string
+	DryRun              bool
 }
 
 // LoadDotEnv loads KEY=VALUE pairs from a local .env file if present.
@@ -158,38 +164,64 @@ func Load(dryRunFlag, rssOnlyFlag bool) (*Config, error) {
 		}
 	}
 
+	dataSource := strings.ToLower(strings.TrimSpace(os.Getenv("DATA_SOURCE")))
+	if dataSource == "" {
+		if rssOnlyFlag {
+			dataSource = "rss"
+		} else {
+			dataSource = DefaultDataSource
+		}
+	}
+
+	gcpProjectID := getEnvOrDefault("GCP_PROJECT_ID", strings.TrimSpace(os.Getenv("GOOGLE_CLOUD_PROJECT")))
+	firestoreDB := getEnvOrDefault("FIRESTORE_DATABASE_ID", DefaultFirestoreDatabaseID)
+	editionID := strings.TrimSpace(os.Getenv("EDITION_ID"))
+
 	cfg := &Config{
-		LLMProvider:        provider,
-		AnthropicAPIKey:    anthropicKey,
-		ClaudeModel:        getEnvOrDefault("CLAUDE_MODEL", DefaultClaudeModel),
-		GeminiAPIKey:       geminiKey,
-		GeminiModel:        getEnvOrDefault("GEMINI_MODEL", DefaultGeminiModel),
-		BlueskyHandle:      strings.TrimPrefix(strings.TrimSpace(os.Getenv("BLUESKY_HANDLE")), "@"),
-		BlueskyAppPassword: strings.TrimSpace(os.Getenv("BLUESKY_APP_PASSWORD")),
-		BlueskyPDSHost:     strings.TrimRight(getEnvOrDefault("BLUESKY_PDS_HOST", DefaultBlueskyPDSHost), "/"),
-		RSSFeeds:           feeds,
-		MaxItemsPerFeed:    maxItems,
-		LookbackHours:      lookback,
-		MinNewsItems:       minNewsItems,
-		MaxNewsItems:       maxNewsItems,
-		Timezone:           tzName,
-		Location:           loc,
-		Hashtags:           hashtags,
-		DryRun:             dryRun,
+		DataSource:          dataSource,
+		GCPProjectID:        gcpProjectID,
+		FirestoreDatabaseID: firestoreDB,
+		EditionID:           editionID,
+		LLMProvider:         provider,
+		AnthropicAPIKey:     anthropicKey,
+		ClaudeModel:         getEnvOrDefault("CLAUDE_MODEL", DefaultClaudeModel),
+		GeminiAPIKey:        geminiKey,
+		GeminiModel:         getEnvOrDefault("GEMINI_MODEL", DefaultGeminiModel),
+		BlueskyHandle:       strings.TrimPrefix(strings.TrimSpace(os.Getenv("BLUESKY_HANDLE")), "@"),
+		BlueskyAppPassword:  strings.TrimSpace(os.Getenv("BLUESKY_APP_PASSWORD")),
+		BlueskyPDSHost:      strings.TrimRight(getEnvOrDefault("BLUESKY_PDS_HOST", DefaultBlueskyPDSHost), "/"),
+		RSSFeeds:            feeds,
+		MaxItemsPerFeed:     maxItems,
+		LookbackHours:       lookback,
+		MinNewsItems:        minNewsItems,
+		MaxNewsItems:        maxNewsItems,
+		Timezone:            tzName,
+		Location:            loc,
+		Hashtags:            hashtags,
+		DryRun:              dryRun,
 	}
 
 	if !rssOnlyFlag {
-		switch cfg.LLMProvider {
-		case "claude":
-			if cfg.AnthropicAPIKey == "" {
-				return nil, errors.New("ANTHROPIC_API_KEY (or CLAUDE_API_KEY) is required when LLM_PROVIDER=claude")
+		switch cfg.DataSource {
+		case "firestore":
+			if cfg.GCPProjectID == "" {
+				return nil, errors.New("GCP_PROJECT_ID (or GOOGLE_CLOUD_PROJECT) is required when DATA_SOURCE=firestore")
 			}
-		case "gemini":
-			if cfg.GeminiAPIKey == "" {
-				return nil, errors.New("GEMINI_API_KEY is required when LLM_PROVIDER=gemini")
+		case "rss":
+			switch cfg.LLMProvider {
+			case "claude":
+				if cfg.AnthropicAPIKey == "" {
+					return nil, errors.New("ANTHROPIC_API_KEY (or CLAUDE_API_KEY) is required when LLM_PROVIDER=claude")
+				}
+			case "gemini":
+				if cfg.GeminiAPIKey == "" {
+					return nil, errors.New("GEMINI_API_KEY is required when LLM_PROVIDER=gemini")
+				}
+			default:
+				return nil, fmt.Errorf("unsupported LLM_PROVIDER %q (supported: claude, gemini)", cfg.LLMProvider)
 			}
 		default:
-			return nil, fmt.Errorf("unsupported LLM_PROVIDER %q (supported: claude, gemini)", cfg.LLMProvider)
+			return nil, fmt.Errorf("unsupported DATA_SOURCE %q (supported: firestore, rss)", cfg.DataSource)
 		}
 	}
 

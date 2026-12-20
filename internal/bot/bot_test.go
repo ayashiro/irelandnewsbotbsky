@@ -10,10 +10,22 @@ import (
 
 	"news_bot/internal/bluesky"
 	"news_bot/internal/config"
+	"news_bot/internal/firestore"
 	"news_bot/internal/llm"
 	"news_bot/internal/ogp"
 	"news_bot/internal/rss"
 )
+
+type fakeEditionReader struct {
+	edition *firestore.Edition
+	err     error
+	gotID   string
+}
+
+func (f *fakeEditionReader) GetEdition(_ context.Context, editionID string) (*firestore.Edition, error) {
+	f.gotID = editionID
+	return f.edition, f.err
+}
 
 type fakeFetcher struct {
 	articles []rss.Article
@@ -98,6 +110,7 @@ func (f *fakeBluesky) PostWithExternal(_ context.Context, _ *bluesky.Session, te
 
 func testConfig(dryRun bool) *config.Config {
 	return &config.Config{
+		DataSource:         "rss",
 		LLMProvider:        "claude",
 		BlueskyHandle:      "bot.bsky.social",
 		BlueskyAppPassword: "app-password",
@@ -261,5 +274,96 @@ func TestRunnerSkipsWhenNoRecentArticles(t *testing.T) {
 	}
 	if res.CollectedCount != 0 || len(res.Posted) != 0 || bsky.loginCalls != 0 {
 		t.Errorf("expected no posts or login when 0 articles, got res=%+v login=%d", res, bsky.loginCalls)
+	}
+}
+
+func TestRunnerFirestorePostsVerifiedAndUnverifiedItems(t *testing.T) {
+	reader := &fakeEditionReader{
+		edition: &firestore.Edition{
+			EditionID: "2026-12-20-am",
+			Status:    "ready",
+			Model:     "gemini-helium",
+			Items: []firestore.Item{
+				{
+					ID:          "1",
+					Priority:    1,
+					Source:      "Met Éireann",
+					URL:         "https://met.ie/warnings",
+					URLVerified: true,
+					Headline:    "8県に強風警報",
+					Lead:        "西部に黄色の強風警報が発令されました。",
+					Detail:      "飛来物や交通の乱れに注意してください。",
+				},
+				{
+					ID:          "2",
+					Priority:    3,
+					Source:      "RTÉ",
+					URL:         "https://unverified.example/news",
+					URLVerified: false,
+					Headline:    "イベント情報",
+					Lead:        "ダブリンで冬のイベントが開催されます。",
+					Detail:      "入場無料です。",
+				},
+			},
+		},
+	}
+	ogpFetcher := &fakeOGP{
+		metaByURL: map[string]ogp.Metadata{
+			"https://met.ie/warnings": {Title: "Met Éireann Warnings", Description: "Wind warning"},
+		},
+	}
+	bsky := &fakeBluesky{}
+	runner := &Runner{
+		Editions: reader,
+		OGP:      ogpFetcher,
+		Bluesky:  bsky,
+		Provider: "firestore",
+		Model:    "ireland-news",
+		Out:      &bytes.Buffer{},
+		Now:      func() time.Time { return time.Date(2026, 12, 20, 8, 0, 0, 0, time.UTC) },
+	}
+	cfg := testConfig(false)
+	cfg.DataSource = "firestore"
+	cfg.GCPProjectID = "renbaitter"
+	cfg.FirestoreDatabaseID = "ireland-news"
+
+	res, err := runner.Run(context.Background(), cfg, Options{})
+	if err != nil {
+		t.Fatalf("Run failed: %v", err)
+	}
+	if reader.gotID != "2026-12-20-am" {
+		t.Errorf("got editionID = %q, want 2026-12-20-am", reader.gotID)
+	}
+	if len(res.Posted) != 2 || len(bsky.posts) != 2 {
+		t.Fatalf("expected 2 posts, got %d", len(bsky.posts))
+	}
+	if bsky.posts[0].card == nil || bsky.posts[0].card.URI != "https://met.ie/warnings" {
+		t.Errorf("expected external card for verified URL, got %+v", bsky.posts[0].card)
+	}
+	if bsky.posts[1].card != nil {
+		t.Errorf("expected no external card for unverified URL, got %+v", bsky.posts[1].card)
+	}
+	if !strings.Contains(bsky.posts[0].text, "【8県に強風警報】") || !strings.Contains(bsky.posts[0].text, "#アイルランドニュース") {
+		t.Errorf("unexpected post text:\n%s", bsky.posts[0].text)
+	}
+}
+
+func TestRunnerFirestoreSkipsWhenNotFound(t *testing.T) {
+	bsky := &fakeBluesky{}
+	runner := &Runner{
+		Editions: &fakeEditionReader{err: firestore.ErrNotFound},
+		Bluesky:  bsky,
+		Out:      &bytes.Buffer{},
+	}
+	cfg := testConfig(false)
+	cfg.DataSource = "firestore"
+	cfg.GCPProjectID = "renbaitter"
+
+	res, err := runner.Run(context.Background(), cfg, Options{})
+	if err != nil {
+		t.Fatalf("expected clean skip on ErrNotFound, got: %v", err)
+	}
+	if len(res.Posted) != 0 || bsky.loginCalls != 0 {
+		t.Errorf("expected no login or posts, got login=%d posts=%d", bsky.loginCalls, len(res.Posted))
 	}
 }

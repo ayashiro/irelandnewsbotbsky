@@ -9,6 +9,11 @@ import (
 func clearConfigEnv(t *testing.T) {
 	t.Helper()
 	keys := []string{
+		"DATA_SOURCE",
+		"GCP_PROJECT_ID",
+		"GOOGLE_CLOUD_PROJECT",
+		"FIRESTORE_DATABASE_ID",
+		"EDITION_ID",
 		"LLM_PROVIDER",
 		"ANTHROPIC_API_KEY",
 		"CLAUDE_API_KEY",
@@ -33,8 +38,28 @@ func clearConfigEnv(t *testing.T) {
 	}
 }
 
+func TestLoadDefaultsWithFirestoreDryRun(t *testing.T) {
+	clearConfigEnv(t)
+	t.Setenv("GCP_PROJECT_ID", "renbaitter")
+
+	cfg, err := Load(true, false)
+	if err != nil {
+		t.Fatalf("Load failed: %v", err)
+	}
+	if cfg.DataSource != "firestore" {
+		t.Errorf("DataSource = %q, want firestore", cfg.DataSource)
+	}
+	if cfg.GCPProjectID != "renbaitter" || cfg.FirestoreDatabaseID != DefaultFirestoreDatabaseID {
+		t.Errorf("firestore config = %q/%q", cfg.GCPProjectID, cfg.FirestoreDatabaseID)
+	}
+	if !cfg.DryRun {
+		t.Errorf("expected DryRun=true")
+	}
+}
+
 func TestLoadDefaultsWithClaudeDryRun(t *testing.T) {
 	clearConfigEnv(t)
+	t.Setenv("DATA_SOURCE", "rss")
 	t.Setenv("ANTHROPIC_API_KEY", "sk-ant-test")
 
 	cfg, err := Load(true, false)
@@ -71,7 +96,7 @@ func TestLoadInvalidNewsItemRange(t *testing.T) {
 
 func TestLoadRequiresBlueskyCredentialsWhenLive(t *testing.T) {
 	clearConfigEnv(t)
-	t.Setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+	t.Setenv("GCP_PROJECT_ID", "renbaitter")
 
 	if _, err := Load(false, false); err == nil {
 		t.Fatal("expected error when Bluesky credentials are missing in live mode")
